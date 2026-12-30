@@ -72,7 +72,6 @@ webcam ──► vision service ──► websocket ──► Unity ──► av
 OnePiece-DF/
 ├─ README.md                     project pitch + roadmap (short)
 ├─ PROJECT-STATE.md              THIS FILE: architecture, state, rules, work log
-├─ tools-explanation.md          unrelated: the machine's global Claude setup
 └─ vision/
    ├─ README.md                 the vision service in depth (keep in sync)
    ├─ pyproject.toml            package, dependencies, pytest config
@@ -542,8 +541,6 @@ by rewriting the fire.
 - The fire's count deliberately persists while fingers are lowered. If a real
   hand cannot produce a clean one-finger pose, tune `out_*`/`in_*` before
   changing the sequence.
-- `tools-explanation.md` is **not** project documentation; it describes the
-  machine's global Claude toolset. Ignore it when working on the game.
 
 ### 9.4 Next session starts here
 
@@ -678,7 +675,7 @@ simultaneously; add a switch between them.
 - `vision/README.md` — added the one-fruit rule, an Ace's-fire section, the
   `f` key, and `gestures.py`/`fire.py` in the layout.
 - `README.md` — fire fruit added to the status list. (It also carries a run
-  command snippet added by the user before this session.)
+  command snippet, added earlier.)
 
 **Decisions:**
 - The switch is **lab-only** for now. The wire still streams all channels; the
