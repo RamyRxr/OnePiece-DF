@@ -30,6 +30,7 @@ The webcam feed never leaves the player's machine. Only derived numbers do.
 
 **Done — the perception pipeline is built and verified end to end in synthetic mode.**
 
+- Runs on Windows and on a Mac (Apple Silicon)
 - MediaPipe face + hand + pose tracking, CPU, ~30-40ms/frame
 - **Pinch-grab-pull**, the main interaction: pinch an ear, the nose, the
   jaw, a cheek, the mouth or any finger of the other hand, pull, let go to
@@ -44,7 +45,7 @@ The webcam feed never leaves the player's machine. Only derived numbers do.
   room never move (~11-22ms/frame at 720p). CPU fallback without a GPU
 - Websocket protocol v3 + Unity reference client (not yet compiled — no
   Unity project exists)
-- 267 tests, no camera needed
+- 288 tests, no camera needed
 - Synthetic mode, including a synthetic pinch-grab, to verify the whole
   chain without a camera
 - **Ace's fire fruit** in the lab: close the hand and open it to light up,
@@ -108,7 +109,20 @@ would otherwise poison the baseline for the whole session.
 
 ---
 
-## Environment notes (this machine)
+## Environment notes
+
+### On the Mac
+
+- macOS asks once whether the app you start the lab from (Terminal, say) may
+  use the camera. Click **Allow**. After a no, turn that app on in **System
+  Settings → Privacy & Security → Camera**, then quit and reopen it.
+
+```bash
+cd vision
+.venv/bin/python -m ofp_vision.server
+```
+
+### On the Windows laptop
 
 - The webcam was blocked by a Windows privacy setting
   (`ConsentStore\webcam\NonPackaged = Deny`), which makes every desktop app

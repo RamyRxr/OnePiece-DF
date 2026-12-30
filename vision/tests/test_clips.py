@@ -61,6 +61,14 @@ def test_a_clip_plays_back_what_was_recorded(tmp_path):
             assert np.array_equal(frame_back.segmentation, frame.segmentation)
 
 
+def test_vivid_colours_survive_a_clip(tmp_path):
+    """OpenCV's own MJPG writer dulls them on ARM: pure red came back brown."""
+    red = np.full((H, W, 3), (0, 0, 255), dtype=np.uint8)
+    write(tmp_path / "clip", [(red, Frame(t_ms=0.0))])
+    ((played, _),) = read_clip(tmp_path / "clip")
+    assert np.abs(played.astype(int) - red).max() < 10
+
+
 def test_a_clip_stops_itself_at_its_length_limit(tmp_path):
     bgr, frame = recorded(1)[0]
     recorder = ClipRecorder(tmp_path / "clip", (W, H), fps=30.0, max_seconds=0.2)

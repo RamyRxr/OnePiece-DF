@@ -218,12 +218,34 @@ Two more normalisations make it work:
 
 ## Setup
 
+On a Mac:
+
+```bash
+cd vision
+uv venv --python 3.15 .venv
+uv pip install --python .venv/bin/python -e ".[dev]"
+.venv/bin/python -m ofp_vision.tools.fetch_models
+```
+
+On Windows:
+
 ```powershell
 cd vision
 uv venv --python 3.15 .venv
 uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
 .venv\Scripts\python.exe -m ofp_vision.tools.fetch_models
 ```
+
+The commands further down are written for Windows. On a Mac, type
+`.venv/bin/python` wherever they say `.venv\Scripts\python.exe`.
+
+### A Mac asks first
+
+The first time the lab opens the camera, macOS asks whether the app you
+started it from (Terminal, say) may use it. Click **Allow**; the lab waits up
+to a minute for your answer. macOS asks each app only once. After a no, turn
+the app on in **System Settings → Privacy & Security → Camera**, then quit
+and reopen it.
 
 ### Windows will probably say no
 
@@ -241,13 +263,19 @@ look like the hardware is dead. It isn't.
 |---|---|
 | `numpy>=2.5` | numpy 2.2.x ships a MinGW-built cp315 wheel that hard-crashes on import. |
 | `opencv-contrib-python<5` | OpenCV 5's rewritten UVC backend could not open this laptop's webcam at all. |
-| `mediapipe` | **The GPU delegate does not work on Windows.** It fails at graph init with *"ImageCloneCalculator: GPU processing is disabled in build flags"* for all three models. We run CPU (XNNPACK): **~27ms/frame** for face+hand+pose combined, comfortably inside a 30fps budget. Don't fight it. |
+| `mediapipe` | **The GPU delegate does not work on Windows.** It fails at graph init with *"ImageCloneCalculator: GPU processing is disabled in build flags"* for all three models. We run CPU (XNNPACK): **~27ms/frame** for face+hand+pose combined, comfortably inside a 30fps budget. Don't fight it. An M3 Mac runs on the CPU too: ~29ms with the skin segmentation included. |
 
 ---
 
 ## Running the lab
 
+```bash
+# Mac
+.venv/bin/python -m ofp_vision.server
+```
+
 ```powershell
+# Windows
 .venv\Scripts\python.exe -m ofp_vision.server
 ```
 
@@ -304,8 +332,8 @@ the PC's browser. Then pass the stream URL:
 
 The probe answers, before MediaPipe is in the way, whether the stream is
 live (not a frozen virtual camera), bright enough and sharp enough, and
-saves one still to look at. `--url` bypasses DirectShow entirely: no device
-name, no virtual-camera driver, no frozen frame.
+saves one still to look at. `--url` bypasses the system's cameras entirely:
+no device name, no permission, no virtual-camera driver, no frozen frame.
 
 - Point the **back** camera at yourself (better sensor, real autofocus),
   prop the phone, and use the lab window as the mirror. Turn mirroring off
@@ -574,7 +602,7 @@ and replayable offline without a camera.
 
 ### A trap worth knowing about
 
-This machine has **OBS Virtual Camera** installed, and it enumerates at a
+The Windows laptop has **OBS Virtual Camera** installed, and it enumerates at a
 *lower* DirectShow index than the real webcam. Opening it succeeds and
 yields a frozen frame, because OBS isn't running. An index-based grabber
 will happily record a motionless image forever and every channel will read
@@ -583,6 +611,9 @@ zero forever.
 `capture.py` therefore selects the device **by name** (`device_name` in
 `config.py`, matched case-insensitively as a substring) and falls back to
 skipping anything whose name contains "virtual", "obs", "snap" and friends.
+The default name is the built-in webcam of the computer it runs on. On a Mac
+the rule matters just as much: an iPhone nearby can show up as a camera, and
+OpenCV numbers cameras by hardware id, not in the order macOS lists them.
 
 ---
 
@@ -592,7 +623,7 @@ skipping anything whose name contains "virtual", "obs", "snap" and friends.
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-267 tests, no camera required. They lock in the properties that matter:
+288 tests, no camera required. They lock in the properties that matter:
 scale invariance (multiply every landmark by 2 and nothing changes),
 responsiveness (move the cheekbone and the ear channel goes up),
 symmetry (a symmetric face gives exactly zero asymmetry), the calibration
@@ -600,5 +631,6 @@ motion gate, one release per pull, the grab gesture end to end (grab, pull,
 head movement, hysteresis, dropouts, snap, both hands at once, fingers held
 where pinched and never from the air beside them), the fire's signs and state
 (fist-open ignition, held fists not firing, one shake event, sequential
-fingertip flames, shake extinguish), and the stretch effect's rules: only skin
-moves, eyes and teeth never do, the snap-back, and its speed.
+fingertip flames, shake extinguish), the stretch effect's rules (only skin
+moves, eyes and teeth never do, the snap-back, and its speed), and choosing
+and opening the camera on each system.

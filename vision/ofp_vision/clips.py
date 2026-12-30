@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import platform
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -30,6 +31,11 @@ log = logging.getLogger(__name__)
 # A forgotten recording stops itself here (~5MB a second).
 CLIP_MAX_SECONDS = 30.0
 JPEG_QUALITY = 95
+# OpenCV's own MJPG writer takes the quality we ask for, but its ARM version
+# clips vivid colours (pure red comes back brown). Apple Silicon uses FFmpeg's
+# instead, which picks its own quality and keeps the colours.
+IS_ARM = platform.machine().lower() in ("arm64", "aarch64")
+MJPG_WRITER = cv2.CAP_FFMPEG if IS_ARM else cv2.CAP_OPENCV_MJPEG
 VIDEO_FILE = "video.avi"
 FRAMES_FILE = "frames.jsonl"
 SEGMENTATION_FILE = "segmentation.npz"
@@ -79,7 +85,7 @@ class ClipRecorder:
         self.folder = folder
         self._size = size
         self._video = cv2.VideoWriter(
-            str(folder / VIDEO_FILE), cv2.CAP_OPENCV_MJPEG, cv2.VideoWriter_fourcc(*"MJPG"), fps, size
+            str(folder / VIDEO_FILE), MJPG_WRITER, cv2.VideoWriter_fourcc(*"MJPG"), fps, size
         )
         if not self._video.isOpened():
             raise OSError(f"cannot write a video into {folder}")

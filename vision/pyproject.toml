@@ -8,7 +8,12 @@ dependencies = [
     "numpy>=2.5,<3",
     "opencv-contrib-python>=4.11,<5",
     "websockets>=13",
-    "pygrabber>=0.2",
+    # Camera names, so a device is picked by name: DirectShow on Windows,
+    # AVFoundation on a Mac.
+    "pygrabber>=0.2; sys_platform == 'win32'",
+    "pyobjc-framework-AVFoundation>=13; sys_platform == 'darwin'",
+    # The Mac's screen size, for the lab window.
+    "pyobjc-framework-Cocoa>=13; sys_platform == 'darwin'",
     # The skin stretch effect: drawn on the graphics card, physics compiled.
     "moderngl>=5.13",
     "numba>=0.68",

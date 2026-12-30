@@ -6,7 +6,12 @@ must keep tracking and streaming: the lab shows the plain picture instead.
 
 from __future__ import annotations
 
+import sys
+import threading
+from types import SimpleNamespace
+
 import cv2
+import pytest
 from face_fixture import image, landmarks
 
 from ofp_vision import server
@@ -43,6 +48,64 @@ def test_the_lab_survives_a_failing_stretch_effect(monkeypatch):
 
     assert key == 0xFF
     assert len(shown) == 3
+
+
+# --- Quitting ends the program ----------------------------------------------
+
+
+def test_stopping_the_stream_leaves_no_thread_behind():
+    """Python waits for the stream's worker thread before it exits. Left
+    waiting for one more message, it kept the terminal hanging after `q`."""
+    before = set(threading.enumerate())
+    stream = server.StreamServer("127.0.0.1", 0)
+    stream.start()
+    for _ in range(5):  # more than the outbox holds
+        stream.publish({"v": 3})
+    stream.stop()
+    assert set(threading.enumerate()) <= before
+
+
+@pytest.fixture
+def stream_stops(monkeypatch) -> list[bool]:
+    """A stream that opens no socket; one entry for each time it is stopped."""
+    stops: list[bool] = []
+    monkeypatch.setattr(server.StreamServer, "start", lambda self: None)
+    monkeypatch.setattr(server.StreamServer, "stop", lambda self: stops.append(True))
+    return stops
+
+
+def test_the_stream_is_stopped_when_the_lab_quits(stream_stops):
+    assert server.main(["--synthetic", "--no-window", "--duration", "0.1"]) == 0
+    assert stream_stops == [True]
+
+
+def test_the_stream_is_stopped_when_the_lab_cannot_start(monkeypatch, stream_stops):
+    def no_disk_space(path):
+        raise OSError("no space left on the disk")
+
+    monkeypatch.setattr(server, "FrameRecorder", no_disk_space)
+    with pytest.raises(OSError):
+        server.main(["--synthetic", "--no-window", "--record", "session.jsonl"])
+    assert stream_stops == [True]
+
+
+# --- The window fits the screen ---------------------------------------------
+
+
+def _mac_screen(monkeypatch, screen) -> None:
+    monkeypatch.setattr(server.sys, "platform", "darwin")
+    monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace(NSScreen=SimpleNamespace(mainScreen=lambda: screen)))
+
+
+def test_on_a_mac_the_window_leaves_the_menu_bar_and_dock_free(monkeypatch):
+    size = SimpleNamespace(width=1440.0, height=820.0)
+    _mac_screen(monkeypatch, SimpleNamespace(visibleFrame=lambda: SimpleNamespace(size=size)))
+    assert server.screen_size() == (1440, 820)
+
+
+def test_without_a_screen_the_window_falls_back_to_a_safe_size(monkeypatch):
+    _mac_screen(monkeypatch, None)
+    assert server.screen_size() == server.FALLBACK_SCREEN
 
 
 # --- One devil fruit at a time ---------------------------------------------

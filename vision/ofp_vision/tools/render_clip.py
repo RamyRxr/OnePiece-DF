@@ -24,7 +24,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ..clips import read_clip
+from ..clips import MJPG_WRITER, read_clip
 from ..config import Config
 from ..grab import GrabState, TwoHandGrabber
 from ..server import make_effect
@@ -87,7 +87,7 @@ def _side_by_side(camera: np.ndarray, stretched: np.ndarray, mirror: bool) -> np
 
 
 def _open_writer(path: Path, size: tuple[int, int]) -> cv2.VideoWriter:
-    writer = cv2.VideoWriter(str(path), cv2.CAP_OPENCV_MJPEG, cv2.VideoWriter_fourcc(*"MJPG"), 30.0, size)
+    writer = cv2.VideoWriter(str(path), MJPG_WRITER, cv2.VideoWriter_fourcc(*"MJPG"), 30.0, size)
     if not writer.isOpened():
         raise OSError(f"cannot write {path}")
     return writer

@@ -10,6 +10,7 @@ Keyboard controls in the lab window:
     r   reset the baseline and recalibrate
     h   clean view: hide the landmarks and grab drawings
     v   start / stop recording a clip (see clips.py)
+    f   switch devil fruit: rubber or fire
     q   quit
 """
 
@@ -17,9 +18,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import logging
 import queue
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -42,6 +45,9 @@ from .warp import FaceWarper
 
 log = logging.getLogger("ofp_vision")
 
+# How long quitting waits for the clients to be told goodbye.
+STREAM_STOP_SECONDS = 2.0
+
 
 # --- Streaming --------------------------------------------------------------
 
@@ -56,7 +62,8 @@ class StreamServer:
     def __init__(self, host: str, port: int) -> None:
         self.host = host
         self.port = port
-        self._outbox: queue.Queue[str] = queue.Queue(maxsize=3)
+        # Messages to send; None ends the stream.
+        self._outbox: queue.Queue[str | None] = queue.Queue(maxsize=3)
         self._clients: set = set()
         self._thread: threading.Thread | None = None
         self.clients_connected = 0
@@ -66,15 +73,28 @@ class StreamServer:
         self._thread.start()
 
     def publish(self, message: dict) -> None:
-        try:
-            self._outbox.put_nowait(json.dumps(message, separators=(",", ":")))
-        except queue.Full:
-            # Drop the oldest frame rather than stall the capture loop.
+        self._post(json.dumps(message, separators=(",", ":")))
+
+    def stop(self) -> None:
+        """End the stream: close the clients' connections and the threads.
+
+        The broadcast loop waits for the next message on a worker thread, and
+        Python will not exit while that thread is waiting. Without this,
+        quitting closes the window but never gives the terminal back.
+        """
+        self._post(None)
+        if self._thread is not None:
+            self._thread.join(STREAM_STOP_SECONDS)
+
+    def _post(self, item: str | None) -> None:
+        while True:
             try:
-                self._outbox.get_nowait()
-                self._outbox.put_nowait(json.dumps(message, separators=(",", ":")))
-            except queue.Empty:
-                pass
+                self._outbox.put_nowait(item)
+                return
+            except queue.Full:
+                # Drop the oldest frame rather than stall the capture loop.
+                with contextlib.suppress(queue.Empty):
+                    self._outbox.get_nowait()
 
     def _run(self) -> None:
         try:
@@ -105,6 +125,8 @@ class StreamServer:
         loop = asyncio.get_running_loop()
         while True:
             payload = await loop.run_in_executor(None, self._outbox.get)
+            if payload is None:
+                return
             dead = []
             for client in list(self._clients):
                 try:
@@ -224,10 +246,7 @@ def open_inputs(args: argparse.Namespace, config: Config) -> Inputs | int:
         log.info("Running in SYNTHETIC mode - no camera, no MediaPipe")
         return Inputs(camera=camera, synthetic=SyntheticSource())
     if not camera.open():
-        log.error(
-            "Camera unavailable. If the message mentions privacy, enable "
-            "Settings > Privacy & security > Camera > 'Let desktop apps access your camera'."
-        )
+        log.error("Camera unavailable: the message above says what to check.")
         return 2
     try:
         tracker = Tracker(
@@ -298,13 +317,20 @@ FALLBACK_SCREEN = (1280, 800)
 
 
 def screen_size() -> tuple[int, int]:
-    """The primary screen's size, so the window can fill it."""
+    """The primary screen's size, so the window can fill it. On a Mac, the
+    part of it that the menu bar and the Dock leave free."""
     try:
+        if sys.platform == "darwin":
+            from AppKit import NSScreen
+
+            size = NSScreen.mainScreen().visibleFrame().size
+            return int(size.width), int(size.height)
+
         import ctypes
 
         user32 = ctypes.windll.user32
         return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-    except Exception:  # not Windows, or no display
+    except Exception:  # some other system, or no display
         return FALLBACK_SCREEN
 
 
@@ -504,14 +530,12 @@ def show_lab(
 # --- Main loop --------------------------------------------------------------
 
 
-def run(args: argparse.Namespace, config: Config, inputs: Inputs) -> int:
+def run(args: argparse.Namespace, config: Config, inputs: Inputs, stream: StreamServer) -> int:
     baseline = {} if args.recalibrate else load_baseline(config.baseline_path)
     pipeline = Pipeline(config, baseline)
     if pipeline.calibrating:
         log.info("No baseline found - starting calibration. Hold a neutral pose.")
 
-    stream = StreamServer(config.server.host, config.server.port)
-    stream.start()
     lab = Lab(config, make_effect()) if config.server.show_lab_window else None
     clips = ClipSwitch(config.clips_dir, config.capture.fps)
     recorder = FrameRecorder(Path(args.record)) if args.record else None
@@ -572,9 +596,12 @@ def main(argv: list[str] | None = None) -> int:
             "then perform the gesture until it stops.",
             args.duration,
         )
+    stream = StreamServer(config.server.host, config.server.port)
+    stream.start()
     try:
-        return run(args, config, inputs)
+        return run(args, config, inputs, stream)
     finally:
+        stream.stop()
         inputs.close()
 
 

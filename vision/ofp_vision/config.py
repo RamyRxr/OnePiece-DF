@@ -6,6 +6,7 @@ replay a recorded session -> compare. Nothing magic in the code paths.
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -44,17 +45,24 @@ MODEL_URLS = {
 }
 
 
+# The built-in webcam of each computer this is developed on.
+BUILT_IN_CAMERA: dict[str, str] = {
+    "win32": "ACER HD User Facing",
+    "darwin": "FaceTime",
+}
+
+
 @dataclass
 class CaptureConfig:
     """How to grab frames.
 
     `device_name` is matched case-insensitively as a substring against the
-    DirectShow device list. Selecting by name is not optional: this machine has
-    an "OBS Virtual Camera" that enumerates at a *lower* index than the real
-    webcam and silently returns a frozen frame when OBS is not running.
+    system's camera names. Selecting by name is not optional: an "OBS Virtual
+    Camera" can enumerate at a *lower* index than the real webcam, and it
+    silently returns a frozen frame when OBS is not running.
     """
 
-    device_name: str = "ACER HD User Facing"
+    device_name: str = BUILT_IN_CAMERA.get(sys.platform, "")
     # 720p: sharp enough to fill the lab window. Inference costs about the
     # same as 640x480 (~44ms here) because MediaPipe resizes internally.
     width: int = 1280

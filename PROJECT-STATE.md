@@ -11,12 +11,12 @@
 
 | | |
 |---|---|
-| Last updated | 2026-11-04 |
+| Last updated | 2026-12-30 |
 | Last feature commit | `18cd6b9` — *fire: harden re-light and thumb flame* |
 | Working tree | Clean |
-| Test suite | **267 passed**, no camera required |
-| Current step | Ace's fire is lab-only: fist-open ignition, shake extinguish, sequential fingertip flames |
-| Next step | Decide: put the fruit + fire on the protocol, or scaffold Unity (§12) |
+| Test suite | **288 passed**, no camera required |
+| Current step | The project runs on the Mac as well as on Windows. Ace's fire is still lab-only |
+| Next step | Real-camera pass (§9.4), then decide: put the fruit + fire on the protocol, or scaffold Unity (§12) |
 
 ---
 
@@ -338,6 +338,28 @@ Implemented in `gestures.py` (signs) and `fire.py` (effect), tuned by
 
 ## 7. How to run it
 
+On a Mac:
+
+```bash
+cd vision
+
+# one-time setup
+uv venv --python 3.15 .venv
+uv pip install --python .venv/bin/python -e ".[dev]"
+.venv/bin/python -m ofp_vision.tools.fetch_models
+
+# the lab (the first time, macOS asks to use the camera: click Allow)
+.venv/bin/python -m ofp_vision.server
+
+# tests
+.venv/bin/python -m pytest -q
+```
+
+Every other command is the same as on Windows, with `.venv/bin/python`
+instead of `.venv\Scripts\python.exe`.
+
+On Windows:
+
 ```powershell
 cd vision
 
@@ -377,7 +399,22 @@ uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
 | `v` | Start / stop a camera clip |
 | `q` | Quit |
 
-### Environment traps (this machine)
+### Environment traps (the Mac)
+
+- macOS asks once whether the app that started the lab (Terminal, say) may use
+  the camera. The answer belongs to that app, so starting the lab from another
+  one asks again. After a no: **System Settings → Privacy & Security → Camera**,
+  then quit and reopen the app.
+- OpenCV asks too, but gives up after a tenth of a second. `capture.py` asks
+  first and waits up to a minute.
+- OpenCV numbers cameras by hardware id, not in the order macOS lists them, and
+  a nearby iPhone can show up as one. Select by **name** here too.
+- OpenCV's own MJPG writer clips vivid colours on ARM (pure red comes back
+  brown). Clips use FFmpeg's there, which ignores `JPEG_QUALITY`.
+- `cv2.waitKey` always sleeps at least 10ms on a Mac. It costs ~13ms of each
+  ~46ms frame, so the lab runs at ~20fps on an M3.
+
+### Environment traps (the Windows laptop)
 
 - Windows camera privacy can block every desktop app
   (`ConsentStore\webcam\NonPackaged = Deny`). Turn on
@@ -485,15 +522,19 @@ Also update, in the same session:
 
 ## 9. Where we stopped
 
-**As of 2026-11-04, after Ace's fire gestures and hand rendering.**
+**As of 2026-12-30, after moving to the Mac.**
 
-**Status:** the fire work is finished in the lab and committed. The next
-session should start with real-camera tuning and the wire/Unity decision, not
-by rewriting the fire.
+**Status:** the project runs on the Mac: setup, tests, MediaPipe, the lab
+window, clips and quitting all work there. The Mac's own camera has not been
+opened yet, because a person has to click Allow first. The fire work is
+finished in the lab and committed. The next session should start with
+real-camera tuning and the wire/Unity decision, not by rewriting the fire.
 
 ### 9.1 Done and verified
 
-- MediaPipe face + hand + pose + segmentation, CPU, ~30–40ms/frame.
+- Runs on Windows and on a Mac (Apple Silicon).
+- MediaPipe face + hand + pose + segmentation, CPU, ~30–40ms/frame (~29ms on
+  the M3).
 - Scale-invariant feature maths, calibration with motion gating, lazy
   baselines, OneEuroFilter, activation/release state machine.
 - Pinch-grab-pull end to end: one or both hands, fingers grabbed where
@@ -508,11 +549,14 @@ by rewriting the fire.
 - **One-fruit switch:** `f` toggles rubber ↔ fire; only the active effect is
   advanced and drawn; fire is reset on the way out; Gum-Gum rings hidden in
   fire mode.
-- **267 tests pass** with no camera.
+- **288 tests pass** with no camera.
 - Fire work committed as `c9cf48e` + `18cd6b9`; docs follow-ups after.
 
 ### 9.2 Not done
 
+- **The Mac's own camera has not been opened yet.** The lab finds it and picks it
+  by name. Asking permission and opening it were only tested with stand-ins, and
+  everything after that with a photo fed through `--url`.
 - **No Unity project.** No avatar, no game, no compiled C# client.
 - **Fire is lab-only.** `fire.<hand>.*` is not in `GAMEPLAY_CHANNELS`, not in
   `protocol.py`, and not in the Unity client. The active fruit is not on the
@@ -534,6 +578,17 @@ by rewriting the fire.
 - The root `README.md` and `vision/README.md` have repeatedly drifted behind
   the code. This file is the source of truth; when they disagree, trust this
   file and fix them.
+- **Calibration needs the hands in view.** When the wrists are below the
+  picture, MediaPipe guesses them and the guesses jump, so `motion_score` says
+  a motionless player is moving. On a still photo it kept 1 to 13 of 57
+  samples (2026-12-30). The channels then learn their own baselines, so the lab
+  still works; but with fewer than 3 samples the saved baseline is empty, and
+  every start calibrates again. Ignoring wrists outside the picture should fix it.
+- **Two weak spots in the fire's signs**, seen in a simulation (2026-12-30), not
+  yet on a camera. A hand that opens one finger at a time lights all five
+  flames at once (`fire.py` has no minimum time per finger). Tilting the hand
+  can count as a shake and put the fire out (`gestures.py` divides the wrist's
+  position by the palm size, so a change of size looks like movement).
 - The snap re-arm bug (fixed 2026-11-04) showed how easy it is for a gesture
   to fire on the wrong edge. Any new gesture needs a held-input test.
 - Effects are coupled to the lab window. The headless service never draws, so
@@ -545,7 +600,9 @@ by rewriting the fire.
 ### 9.4 Next session starts here
 
 1. **Real-camera pass.** From `vision/`, run
-   `.\.venv\Scripts\python.exe -m ofp_vision.server`, press `f`, and check:
+   `.venv/bin/python -m ofp_vision.server` (Mac) or
+   `.\.venv\Scripts\python.exe -m ofp_vision.server` (Windows), press `f`, and
+   check:
    - the hand reads as *lit*, not covered;
    - fist → open lights it; a held fist does not;
    - fingers earn flames one at a time
@@ -557,8 +614,8 @@ by rewriting the fire.
 2. **Decide the next half.** Either put the active fruit + fire state on the
    protocol (`GAMEPLAY_CHANNELS`, `protocol.py`, Unity client), or scaffold the
    Unity project. See §12.
-3. **Keep the loop.** Update §11, §9, and the header; run
-   `.\.venv\Scripts\python.exe -m pytest -q` (267 tests) before committing.
+3. **Keep the loop.** Update §11, §9, and the header; run the full test suite
+   (§7, 288 tests) before committing.
 
 ---
 
@@ -587,6 +644,59 @@ by rewriting the fire.
 ## 11. Work log
 
 Newest first. Do not delete entries.
+
+### 2026-12-30 — The project runs on the Mac
+
+**Goal:** carry on with the project on a MacBook (M3, macOS 27) instead of the
+Windows laptop, without breaking Windows.
+
+**What changed:**
+- `vision/ofp_vision/capture.py` — one `CameraSystem` per operating system: how
+  to list, allow and open its cameras. Windows still uses DirectShow. A Mac uses
+  AVFoundation, lists the cameras in the order OpenCV numbers them, and waits
+  for the answer to macOS's permission question before opening anything.
+- `vision/ofp_vision/config.py` — `BUILT_IN_CAMERA`, the default camera name on
+  each system.
+- `vision/ofp_vision/server.py` — the window is sized to the part of the Mac's
+  screen that the menu bar and Dock leave free; `StreamServer.stop()` ends the
+  stream when the lab quits, or when it cannot start.
+- `vision/ofp_vision/clips.py`, `tools/render_clip.py` — on ARM, FFmpeg writes
+  the clips.
+- `vision/pyproject.toml`, `vision/requirements.txt` — `pygrabber` only on
+  Windows, `pyobjc` only on a Mac.
+- `vision/tests/` — 21 new tests: `test_capture.py`, and more in
+  `test_server.py` and `test_clips.py`.
+- `README.md`, `vision/README.md` — Mac setup, commands and permission.
+
+**Bugs found on the way:**
+- **Quitting never ended the program.** The stream's worker thread kept waiting
+  for one more message, and Python waits for that thread before it exits.
+  `stop()` sends it a last "no more" message. Nothing in this is specific to the
+  Mac, so Windows should have had it too.
+- **Clips changed vivid colours on the Mac.** One test failed because of it.
+  The cause is in OpenCV's ARM code, so the writer changed, not the test.
+
+**Decisions:**
+- One table of functions per system, instead of `if` checks spread through the
+  camera code. The tests can swap in a stand-in, so both systems are tested on
+  either computer.
+- Windows keeps OpenCV's own clip writer, because it honours `JPEG_QUALITY`.
+- The calibration check and the slow `waitKey` were left alone. They are written
+  down in §9.3 and §7.
+
+**Verification:**
+- `pytest -q` on the Mac → **288 passed** (before the change: 266 passed, 1
+  failed).
+- The real server with its window, MediaPipe and a connected client, fed a photo
+  through `--url`: face seen on every frame, 35 channels, ~29ms tracking, ~20fps.
+  `f` switches fruit, `v` records a clip that `render_clip` can render, and after
+  `q` the program ends by itself.
+- **Not run:** opening the Mac's own camera (someone has to click Allow), and
+  Windows itself (its camera path is covered only by stand-ins).
+
+**Open / next:** §9.4, starting with the real-camera pass.
+
+**Commit:** the one that adds this entry.
 
 ### 2026-11-04 — Ace's fire: fist-open, shake, sequential fingertips
 
@@ -789,9 +899,11 @@ Ordered by what unblocks the most. Update this when priorities change.
 
 | Thing | Value |
 |---|---|
-| Python venv | `vision/.venv/Scripts/python.exe` |
-| Run the lab | `cd vision; .venv\Scripts\python.exe -m ofp_vision.server` |
-| Tests | `cd vision; .venv\Scripts\python.exe -m pytest -q` |
+| Python venv | Mac: `vision/.venv/bin/python`. Windows: `vision/.venv/Scripts/python.exe` |
+| Run the lab (Mac) | `cd vision; .venv/bin/python -m ofp_vision.server` |
+| Run the lab (Windows) | `cd vision; .venv\Scripts\python.exe -m ofp_vision.server` |
+| Tests (Mac) | `cd vision; .venv/bin/python -m pytest -q` |
+| Tests (Windows) | `cd vision; .venv\Scripts\python.exe -m pytest -q` |
 | WebSocket | `ws://127.0.0.1:8765`, protocol v3 |
 | Gameplay channels | 35 |
 | Current fruit default | `Config().fruit.active == "rubber"` |
