@@ -85,7 +85,7 @@ class Pipeline:
         # Steady hand labels first: the features, the grabs, the effect and
         # the lab must all agree which hand is which.
         frame = self.grabber.relabel(frame)
-        features = compute_features(frame)
+        features = compute_features(frame, self.config.detection.pose_min_visibility)
         grabs = self.grabber.update(frame, frame.t_ms)
         calibrated = None
         events: list[ReleaseEvent] = []
@@ -114,8 +114,9 @@ class Pipeline:
         Grab features are left out on purpose: they are zero at rest by
         construction and pass through the channel manager unbaselined.
         """
-        motion = motion_score(self._previous, frame)
-        stable = motion <= self.config.detection.calibration_max_motion
+        detection = self.config.detection
+        motion = motion_score(self._previous, frame, detection.pose_min_visibility)
+        stable = motion <= detection.calibration_max_motion
         if not self.recorder.update(features, frame.t_ms, stable=stable):
             return None
         captured = self.recorder.result()

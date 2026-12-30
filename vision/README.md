@@ -295,11 +295,12 @@ threshold (the grey tick). Drag the window's corner to resize it.
 | `q` | Quit |
 
 On first run it calibrates automatically and saves `baseline.json`. Sit
-still, face the camera squarely, and keep your hands up in view if you can.
-A channel that was not visible during calibration (usually the hands) learns
-its own baseline from the first half-second it is seen, so it works either
-way - but a calibration taken with your head turned reads as a permanent
-pull. If the bars sit away from the centre line at rest, press `r`.
+still and face the camera squarely. Your hands can be in view or not: a
+channel that was not visible during calibration (usually the hands and arms)
+learns its own baseline from the first half-second it is seen. For exact arm
+readings, press `c` with your hands up and still. A calibration taken with
+your head turned reads as a permanent pull. If the bars sit away from the
+centre line at rest, press `r`.
 
 ```powershell
 # headless, no window
@@ -455,6 +456,12 @@ Plus `hand.{side}.meanExt` and `hand.{side}.spread`.
 
 `body.armExtend{L,R}`, `body.armReach{L,R}`, `body.shoulderRaise{L,R}`
 
+MediaPipe returns all 33 body points on every frame and guesses the ones it
+cannot see. A channel is only measured between points it really sees, and only
+while it sees both shoulders, because they are the scale (`pose_min_visibility`
+in `config.py`). With your hands out of view, the arm channels are marked lost,
+like the channels of a hand that is not there.
+
 ### About the ear
 
 MediaPipe has **no ear landmarks**. The closest thing is the cheekbone
@@ -514,7 +521,12 @@ Stillness is measured as the largest per-body-part landmark displacement
 since the previous frame (75th percentile within each group). Scored per
 group rather than averaged across all landmarks, because averaging dilutes
 exactly the case we need to catch — a single finger moving while the rest of
-the body holds still — down below the noise floor.
+the body holds still — down below the noise floor. Body points MediaPipe only
+guesses are left out: a wrist below the picture jumps about while you sit
+still.
+
+A feature has to be visible in 60% of the accepted frames to get a baseline
+here. One seen less than that learns its own later.
 
 The baseline is saved to `baseline.json` and reused next session.
 
@@ -623,13 +635,13 @@ OpenCV numbers cameras by hardware id, not in the order macOS lists them.
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-288 tests, no camera required. They lock in the properties that matter:
-scale invariance (multiply every landmark by 2 and nothing changes),
-responsiveness (move the cheekbone and the ear channel goes up),
-symmetry (a symmetric face gives exactly zero asymmetry), the calibration
-motion gate, one release per pull, the grab gesture end to end (grab, pull,
-head movement, hysteresis, dropouts, snap, both hands at once, fingers held
-where pinched and never from the air beside them), the fire's signs and state
+305 tests, no camera required. They lock in the properties that matter: scale
+invariance (multiply every landmark by 2 and nothing changes), responsiveness
+(move the cheekbone and the ear channel goes up), symmetry (a symmetric face
+gives exactly zero asymmetry), the calibration motion gate (hands in view or
+not), one release per pull, the grab gesture end to end (grab, pull, head
+movement, hysteresis, dropouts, snap, both hands at once, fingers held where
+pinched and never from the air beside them), the fire's signs and state
 (fist-open ignition, held fists not firing, one shake event, sequential
 fingertip flames, shake extinguish), the stretch effect's rules (only skin
 moves, eyes and teeth never do, the snap-back, and its speed), and choosing

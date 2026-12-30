@@ -75,7 +75,8 @@ class BaselineRecorder:
             self._done = True
             return True
 
-        if not stable:
+        # A frame with nobody in it is perfectly still, but it is not a sample.
+        if not stable or not features:
             self.rejected += 1
             return False
 
@@ -87,8 +88,9 @@ class BaselineRecorder:
     def result(self) -> dict[str, float]:
         """Median per feature. Features that were too rarely visible are dropped."""
         out: dict[str, float] = {}
+        enough = max(3, MIN_PRESENCE * self.accepted)
         for name, values in self._samples.items():
-            if len(values) < 3:
+            if len(values) < enough:
                 continue
             out[name] = float(statistics.median(values))
         return out

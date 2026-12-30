@@ -12,9 +12,9 @@
 | | |
 |---|---|
 | Last updated | 2026-12-30 |
-| Last feature commit | `18cd6b9` — *fire: harden re-light and thumb flame* |
+| Last feature commit | `f7d2703` — *feat: run the lab on macOS* |
 | Working tree | Clean |
-| Test suite | **288 passed**, no camera required |
+| Test suite | **305 passed**, no camera required |
 | Current step | The project runs on the Mac as well as on Windows. Ace's fire is still lab-only |
 | Next step | Real-camera pass (§9.4), then decide: put the fruit + fire on the protocol, or scaffold Unity (§12) |
 
@@ -152,9 +152,13 @@ Two more normalisations:
 - Frames where the player is **moving** are rejected. Stillness is scored per
   body group (face / each hand / pose), not averaged over all landmarks, so a
   single moving finger cannot slip through.
+- **A guess is not a measurement.** MediaPipe returns all 33 body points on every
+  frame and guesses the ones it cannot see, such as wrists below the picture. A
+  point scored under `pose_min_visibility` is not movement, and nothing is
+  measured from it. So the hands can be out of view.
 - The baseline is saved to `vision/baseline.json` and reused.
-- Channels not visible during calibration (usually hands) learn a **lazy
-  baseline** from their first stable frames.
+- Channels visible in less than 60% of the calibration (usually hands and arms)
+  learn a **lazy baseline** from the first frames they are seen in.
 - Press `c` to recalibrate, `r` to reset the baseline and recalibrate.
 
 ### 4.3 Channels and events
@@ -549,7 +553,7 @@ real-camera tuning and the wire/Unity decision, not by rewriting the fire.
 - **One-fruit switch:** `f` toggles rubber ↔ fire; only the active effect is
   advanced and drawn; fire is reset on the way out; Gum-Gum rings hidden in
   fire mode.
-- **288 tests pass** with no camera.
+- **305 tests pass** with no camera.
 - Fire work committed as `c9cf48e` + `18cd6b9`; docs follow-ups after.
 
 ### 9.2 Not done
@@ -578,12 +582,18 @@ real-camera tuning and the wire/Unity decision, not by rewriting the fire.
 - The root `README.md` and `vision/README.md` have repeatedly drifted behind
   the code. This file is the source of truth; when they disagree, trust this
   file and fix them.
-- **Calibration needs the hands in view.** When the wrists are below the
-  picture, MediaPipe guesses them and the guesses jump, so `motion_score` says
-  a motionless player is moving. On a still photo it kept 1 to 13 of 57
-  samples (2026-12-30). The channels then learn their own baselines, so the lab
-  still works; but with fewer than 3 samples the saved baseline is empty, and
-  every start calibrates again. Ignoring wrists outside the picture should fix it.
+- **The visibility cut-off is only tested from one side.** On a photo with the
+  hands out of view, the guessed wrists score under 0.5 on every frame but the
+  first. Nobody has checked yet that a real, visible wrist stays above it. If the
+  arm channels flicker grey while your hands are up, lower `pose_min_visibility`,
+  but not under 0.4, where calibration starts to fail again.
+- **A source that drops out for one frame during a release fires wrong**: late and
+  weak, or twice (simulated, 2026-12-30). Hands have always done this. Arms can do
+  it too, now that they can be marked lost. The grab holds on through a dropout
+  (`lost_grace_ms`); the other channels do not.
+- **Arms first seen after calibration learn their rest position from their first 15
+  frames**, usually on the way up. For exact arm readings, press `c` with your
+  hands up and still.
 - **Two weak spots in the fire's signs**, seen in a simulation (2026-12-30), not
   yet on a camera. A hand that opens one finger at a time lights all five
   flames at once (`fire.py` has no minimum time per finger). Tilting the hand
@@ -611,11 +621,14 @@ real-camera tuning and the wire/Unity decision, not by rewriting the fire.
    - shaking puts it out, and re-lighting starts at one flame.
    If a gesture is unreliable, tune `FireConfig` (`ignite_window_ms`,
    `shake_*`, `out_*`/`in_*`) before changing the sequence logic.
+
+   Also check the arm channels (`b.arm…`, bottom right of the window): white
+   with your hands up, grey with your hands down (§9.3).
 2. **Decide the next half.** Either put the active fruit + fire state on the
    protocol (`GAMEPLAY_CHANNELS`, `protocol.py`, Unity client), or scaffold the
    Unity project. See §12.
 3. **Keep the loop.** Update §11, §9, and the header; run the full test suite
-   (§7, 288 tests) before committing.
+   (§7, 305 tests) before committing.
 
 ---
 
@@ -644,6 +657,62 @@ real-camera tuning and the wire/Unity decision, not by rewriting the fire.
 ## 11. Work log
 
 Newest first. Do not delete entries.
+
+### 2026-12-30 — Calibration works with the hands out of view
+
+**Goal:** a player who sits still with their hands down should calibrate at once,
+and stay calibrated the next time.
+
+**The cause:** MediaPipe returns all 33 body points on every frame, even the ones
+it cannot see. With the wrists below the picture it guesses them, and the guesses
+jump. Calibration took the jumps for movement and threw the samples away.
+
+**What changed:**
+- `vision/ofp_vision/landmarks.py`, `signals.py` — `Frame.pose_visibility` keeps
+  the score MediaPipe gives each body point. A point under the cut-off is left out
+  of the motion check and of the arm features.
+- `vision/ofp_vision/config.py` — the cut-off, `pose_min_visibility`.
+- `vision/ofp_vision/clips.py` — recordings keep the scores, so a replay behaves
+  like the live run. Older recordings still load; all their points count.
+- `vision/ofp_vision/baseline.py` — a feature now really has to be visible in 60%
+  of the calibration to be saved. `MIN_PRESENCE` said so, but nothing used it: a
+  hand seen in 4 of 89 frames set the baseline. Frames with nobody in them no
+  longer count as samples.
+- `vision/tests/` — 17 new tests, among them the first of the tracker itself
+  (`test_landmarks.py`).
+
+**Decisions:**
+- The score, not "outside the picture" as §9.3 suggested: 6 to 12% of the guesses
+  land inside the picture.
+- The arm features follow the same rule. Accepting the samples without it would
+  have saved a guessed arm position as the player's rest pose.
+- 0.5 is the cut-off in MediaPipe's own drawing code. On the photo, 0.5 to 0.8
+  give the same result; 0.4 is worse and 0.3 brings the bug back.
+- The one-frame dropout in §9.3 was left alone. It concerns every channel, and the
+  right waiting time should come from real footage.
+
+**Verification:**
+- `pytest -q` → **305 passed**. Taking out any one part of the fix fails a test.
+- The real tracker on a photo with the hands out of view, seven situations, the
+  same frames through the old and the new code (60 calibration samples each):
+
+  | Player | Kept before | Kept now |
+  |---|---|---|
+  | still (three distances, camera noise, breathing) | 0–7 | 52–58 |
+  | moves for 2 seconds, then sits still | 7 | 27, the still part |
+  | never stops moving | 0 | 0 |
+
+- The guessed wrists also fired 6 to 24 false arm releases in the 3 seconds after
+  calibration. Now none.
+- The real lab started twice on the photo: the second start does not calibrate.
+- **Not run:** a real person with their hands in view (§9.3).
+
+**On the Windows laptop:** press `r` once. A `baseline.json` saved before this
+change can hold guessed arm positions.
+
+**Open / next:** §9.4, starting with the real-camera pass.
+
+**Commit:** the one that adds this entry.
 
 ### 2026-12-30 — The project runs on the Mac
 
@@ -696,7 +765,7 @@ Windows laptop, without breaking Windows.
 
 **Open / next:** §9.4, starting with the real-camera pass.
 
-**Commit:** the one that adds this entry.
+**Commit:** `f7d2703` — *feat: run the lab on macOS*.
 
 ### 2026-11-04 — Ace's fire: fist-open, shake, sequential fingertips
 

@@ -206,7 +206,9 @@ class Tracker:
 
         pose_result = self.pose.detect_for_video(image, ts)
         if pose_result.pose_landmarks:
-            frame.pose = [_pt(p) for p in pose_result.pose_landmarks[0]]
+            body = pose_result.pose_landmarks[0]
+            frame.pose = [_pt(p) for p in body]
+            frame.pose_visibility = [float(p.visibility) for p in body]
 
         if self.segmenter is not None:
             self.segmenter.submit(bgr, ts)

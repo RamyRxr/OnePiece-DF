@@ -120,6 +120,11 @@ class DetectionConfig:
     # player counts as "moving". Frames above this are rejected during
     # calibration so a settling player cannot poison the baseline.
     calibration_max_motion: float = 0.004
+    # MediaPipe guesses the body points it cannot see (wrists below the
+    # picture) and scores every point from 0 to 1 for how visible it is. A
+    # point scored lower than this is treated as not there: it is no movement
+    # and no measurement. 0.5 is the cut-off MediaPipe's own drawing uses.
+    pose_min_visibility: float = 0.5
     # The face pull composites are built from the distance between the
     # tragion and the chin, and the chin swings when the jaw opens. A player
     # who opens their mouth mid-pull would otherwise look like a hard tug.

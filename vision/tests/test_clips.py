@@ -17,7 +17,7 @@ import pytest
 from face_fixture import H, W, image, landmarks
 from test_grab import OPEN, PINCHED, make_hand
 
-from ofp_vision.clips import ClipRecorder, read_clip
+from ofp_vision.clips import ClipRecorder, frame_from_payload, frame_payload, read_clip
 from ofp_vision.grab import face_target_points
 from ofp_vision.signals import Frame
 
@@ -59,6 +59,20 @@ def test_a_clip_plays_back_what_was_recorded(tmp_path):
             assert frame_back.segmentation is None
         else:
             assert np.array_equal(frame_back.segmentation, frame.segmentation)
+
+
+def test_a_clip_remembers_which_body_points_were_guessed(tmp_path):
+    """Otherwise a replay would take a guessed wrist for a real one."""
+    frame = Frame(t_ms=0.0, pose=[(0.5, 0.5, 0.0)] * 2, pose_visibility=[0.98, 0.03])
+    write(tmp_path / "clip", [(image(), frame)])
+    ((_, played),) = read_clip(tmp_path / "clip")
+    assert played.pose_visibility == pytest.approx([0.98, 0.03], abs=1e-3)
+
+
+def test_a_recording_without_visibility_still_loads():
+    """The ones made before it was saved."""
+    old = {key: value for key, value in frame_payload(Frame(t_ms=0.0)).items() if key != "vis"}
+    assert frame_from_payload(old).pose_visibility == []
 
 
 def test_vivid_colours_survive_a_clip(tmp_path):

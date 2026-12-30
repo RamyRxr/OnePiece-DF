@@ -109,6 +109,18 @@ def make_pose(overrides: dict | None = None) -> list[tuple[float, float, float]]
     return pts
 
 
+# MediaPipe's visibility scores, and the cut-off between a sighting and a guess.
+SEEN = 0.9
+GUESSED = 0.1
+MIN_VISIBILITY = 0.5
+WRISTS = (POSE_LEFT_WRIST, POSE_RIGHT_WRIST)
+
+
+def make_visibility(scores: dict[int, float] | None = None) -> list[float]:
+    """Every pose point is seen, except the ones given their own score."""
+    return [(scores or {}).get(index, SEEN) for index in range(POSE_COUNT)]
+
+
 # --- scale invariance -------------------------------------------------------
 
 
@@ -228,6 +240,35 @@ def test_arm_reach_responds_to_an_extended_arm():
     assert extended["body.armReachL"] == pytest.approx(neutral["body.armReachL"], rel=1e-9)
 
 
+def test_a_guessed_wrist_gives_no_arm_features():
+    features = body_features(make_pose(), make_visibility({POSE_RIGHT_WRIST: GUESSED}), MIN_VISIBILITY)
+    assert set(features) == {
+        "body.armReachL",
+        "body.armExtendL",
+        "body.shoulderRaiseL",
+        "body.shoulderRaiseR",
+    }
+
+
+def test_a_guessed_elbow_only_costs_the_forearm():
+    """Common at a desk: the hand is up at the face, the elbow below the picture."""
+    features = body_features(make_pose(), make_visibility({POSE_RIGHT_ELBOW: GUESSED}), MIN_VISIBILITY)
+    assert "body.armExtendR" not in features
+    assert "body.armReachR" in features
+
+
+@pytest.mark.parametrize("shoulder", [POSE_LEFT_SHOULDER, POSE_RIGHT_SHOULDER])
+def test_a_guessed_shoulder_gives_no_body_features(shoulder):
+    """Everything on the body is measured in shoulder spans."""
+    visibility = make_visibility({shoulder: GUESSED})
+    assert body_features(make_pose(), visibility, MIN_VISIBILITY) == {}
+
+
+def test_without_scores_every_body_point_counts():
+    """Recordings made before the scores were saved still replay their arms."""
+    assert body_features(make_pose(), [], MIN_VISIBILITY) == body_features(make_pose())
+
+
 # --- top level --------------------------------------------------------------
 
 
@@ -279,6 +320,24 @@ def test_motion_score_reports_real_movement():
     moved_face[FACE_NOSE_TIP] = (0.50 + 0.05, 0.50, 0.0)
     b = Frame(t_ms=33.0, face=moved_face, hands=[HandObservation("Right", make_hand())], pose=make_pose())
     assert motion_score(a, b) > 0.01
+
+
+def motion_of_jumping_wrists(before: float, after: float) -> float:
+    """The motion score of a still player whose wrists jump inside the picture,
+    given the wrists' visibility before and after the jump."""
+    a = Frame(t_ms=0.0, pose=make_pose(), pose_visibility=make_visibility(dict.fromkeys(WRISTS, before)))
+    jumped = make_pose({POSE_LEFT_WRIST: (0.10, 0.95), POSE_RIGHT_WRIST: (0.90, 0.95)})
+    b = Frame(t_ms=33.0, pose=jumped, pose_visibility=make_visibility(dict.fromkeys(WRISTS, after)))
+    return motion_score(a, b, MIN_VISIBILITY)
+
+
+@pytest.mark.parametrize(("before", "after"), [(GUESSED, GUESSED), (GUESSED, SEEN), (SEEN, GUESSED)])
+def test_motion_score_ignores_a_jump_to_or_from_a_guess(before, after):
+    assert motion_of_jumping_wrists(before, after) == pytest.approx(0.0, abs=1e-12)
+
+
+def test_motion_score_still_reports_arms_that_really_move():
+    assert motion_of_jumping_wrists(SEEN, SEEN) > 0.01
 
 
 def test_motion_score_handles_a_missing_previous_frame():

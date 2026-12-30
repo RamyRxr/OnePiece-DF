@@ -52,6 +52,7 @@ def frame_payload(frame: Frame) -> dict:
             for h in frame.hands
         ],
         "pose": [[round(v, 5) for v in p] for p in frame.pose] if frame.pose else None,
+        "vis": [round(v, 4) for v in frame.pose_visibility],
     }
 
 
@@ -67,6 +68,8 @@ def frame_from_payload(data: dict) -> Frame:
         blendshapes=data.get("bs", {}) or {},
         hands=hands,
         pose=[tuple(p) for p in data["pose"]] if data.get("pose") else None,
+        # Older recordings do not have it.
+        pose_visibility=data.get("vis", []),
     )
 
 

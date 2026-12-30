@@ -39,6 +39,7 @@ distance here is 2D on purpose - 2D is stable, z is a source of jitter.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from .indices import (
@@ -101,6 +102,10 @@ class Frame:
     blendshapes: dict[str, float] = field(default_factory=dict)
     hands: list[HandObservation] = field(default_factory=list)
     pose: list[Point] | None = None
+    # How likely each pose point is to be really visible, 0 to 1. MediaPipe
+    # returns all 33 every time and guesses the ones it cannot see, such as
+    # wrists below the picture. Empty when unknown: then every point counts.
+    pose_visibility: list[float] = field(default_factory=list)
     # The latest skin segmentation, if the model is present: a uint8 array of
     # labels (see skin.SEGMENT_*) at a fraction of the frame's resolution.
     # Kept untyped here so this module stays free of numpy.
@@ -274,36 +279,55 @@ def _straightness(lm: list[Point], mcp: int, pip: int, dip: int, tip: int) -> fl
     return (_cos(v1, v2) + _cos(v2, v3)) / 2.0
 
 
-def body_features(pose: list[Point] | None) -> dict[str, float]:
-    """Geometric features for arms and shoulders."""
-    out: dict[str, float] = {}
+def _is_seen(visibility: Sequence[float], min_visibility: float, *points: int) -> bool:
+    """Whether MediaPipe really sees all of these pose points, not guesses them."""
+    return not visibility or all(visibility[i] >= min_visibility for i in points)
+
+
+# The two pose points each body feature is the distance between.
+BODY_DISTANCES: dict[str, tuple[int, int]] = {
+    "body.armExtendR": (POSE_RIGHT_WRIST, POSE_RIGHT_ELBOW),
+    "body.armExtendL": (POSE_LEFT_WRIST, POSE_LEFT_ELBOW),
+    "body.armReachR": (POSE_RIGHT_WRIST, POSE_RIGHT_SHOULDER),
+    "body.armReachL": (POSE_LEFT_WRIST, POSE_LEFT_SHOULDER),
+    "body.shoulderRaiseR": (POSE_RIGHT_SHOULDER, POSE_RIGHT_EAR),
+    "body.shoulderRaiseL": (POSE_LEFT_SHOULDER, POSE_LEFT_EAR),
+}
+
+
+def body_features(
+    pose: list[Point] | None, visibility: Sequence[float] = (), min_visibility: float = 0.0
+) -> dict[str, float]:
+    """Geometric features for arms and shoulders.
+
+    A feature is left out when one of its points is only a guess, and all of
+    them are when a shoulder is: they are measured in shoulder spans.
+    """
     s = pose_scale(pose)
     if s is None or pose is None:
-        return out
-
-    out["body.armExtendR"] = _dist(pose[POSE_RIGHT_WRIST], pose[POSE_RIGHT_ELBOW]) / s
-    out["body.armExtendL"] = _dist(pose[POSE_LEFT_WRIST], pose[POSE_LEFT_ELBOW]) / s
-    out["body.armReachR"] = _dist(pose[POSE_RIGHT_WRIST], pose[POSE_RIGHT_SHOULDER]) / s
-    out["body.armReachL"] = _dist(pose[POSE_LEFT_WRIST], pose[POSE_LEFT_SHOULDER]) / s
-    out["body.shoulderRaiseR"] = _dist(pose[POSE_RIGHT_SHOULDER], pose[POSE_RIGHT_EAR]) / s
-    out["body.shoulderRaiseL"] = _dist(pose[POSE_LEFT_SHOULDER], pose[POSE_LEFT_EAR]) / s
-    return out
+        return {}
+    return {
+        name: _dist(pose[a], pose[b]) / s
+        for name, (a, b) in BODY_DISTANCES.items()
+        if _is_seen(visibility, min_visibility, a, b, POSE_LEFT_SHOULDER, POSE_RIGHT_SHOULDER)
+    }
 
 
 # --- Top level --------------------------------------------------------------
 
 
-def compute_features(frame: Frame) -> dict[str, float]:
+def compute_features(frame: Frame, min_visibility: float = 0.0) -> dict[str, float]:
     """All features for a frame.
 
     A source that is not visible contributes no features at all, which is how
     downstream code knows to decay a channel rather than hold a stale value.
+    That includes body points scored under `min_visibility`: those are guesses.
     """
     out: dict[str, float] = {}
     out.update(face_features(frame.face, frame.blendshapes))
     for hand in frame.hands:
         out.update(hand_features(hand))
-    out.update(body_features(frame.pose))
+    out.update(body_features(frame.pose, frame.pose_visibility, min_visibility))
     return out
 
 
@@ -320,7 +344,7 @@ def apply_baseline(
 # --- Motion -----------------------------------------------------------------
 
 
-def motion_score(previous: Frame | None, current: Frame) -> float:
+def motion_score(previous: Frame | None, current: Frame, min_visibility: float = 0.0) -> float:
     """How much the landmarks moved since the previous frame.
 
     Returns the largest per-body-part displacement, in normalised image units
@@ -331,6 +355,9 @@ def motion_score(previous: Frame | None, current: Frame) -> float:
     to catch - a single finger moving 5% of the frame while the rest of the
     body holds still - down below the noise floor. Within a group we take the
     75th percentile so one twitchy landmark cannot spike the reading.
+
+    Body points scored under `min_visibility` are left out. MediaPipe guesses
+    where they are, and the guesses jump about while the player sits still.
 
     This is what lets calibration reject samples taken while the player is
     still leaning in and settling. A stationary subject sits well under 0.004;
@@ -380,6 +407,8 @@ def motion_score(previous: Frame | None, current: Frame) -> float:
                             POSE_LEFT_WRIST,
                             POSE_RIGHT_WRIST,
                         )
+                        if _is_seen(previous.pose_visibility, min_visibility, i)
+                        and _is_seen(current.pose_visibility, min_visibility, i)
                     ],
                     0.75,
                 )
